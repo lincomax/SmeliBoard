@@ -38,9 +38,12 @@ import helium314.keyboard.latin.utils.SubtypeSettings;
 import helium314.keyboard.latin.utils.SubtypeUtilsKt;
 import helium314.keyboard.latin.utils.ToolbarMode;
 
+import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * When you call the constructor of this class, you may want to change the current system locale by
@@ -121,6 +124,7 @@ public class SettingsValues {
     public final float mSplitKeyboardSpacerRelativeWidth;
     public final boolean mQuickPinToolbarKeys;
     public final boolean mAddToPersonalDictionary;
+    private final Set<String> mNeverLearnWords; // lowercase
     public final boolean mUseContactsDictionary;
     public final boolean mUseAppsDictionary;
     public final boolean mCustomNavBarColor;
@@ -309,6 +313,9 @@ public class SettingsValues {
         mPopupKeyOrder = SubtypeUtilsKt.getPopupKeyOrder(selectedSubtype, prefs);
         mPopupKeyHintOrder = SubtypeUtilsKt.getPopupKeyHintOrder(selectedSubtype, prefs);
         mAddToPersonalDictionary = prefs.getBoolean(Settings.PREF_ADD_TO_PERSONAL_DICTIONARY, Defaults.PREF_ADD_TO_PERSONAL_DICTIONARY);
+        mNeverLearnWords = new HashSet<>(Arrays.asList(
+                prefs.getString(Settings.PREF_NEVER_LEARN_WORDS, Defaults.PREF_NEVER_LEARN_WORDS)
+                        .toLowerCase(Locale.ROOT).split("[\\s,]+")));
         mUseContactsDictionary = SettingsValues.readUseContactsEnabled(prefs, context);
         mUseAppsDictionary = prefs.getBoolean(Settings.PREF_USE_APPS, Defaults.PREF_USE_APPS);
         mCustomNavBarColor = prefs.getBoolean(Settings.PREF_NAVBAR_COLOR, Defaults.PREF_NAVBAR_COLOR);
@@ -339,6 +346,11 @@ public class SettingsValues {
         mFontSizeMultiplierEmoji = prefs.getFloat(Settings.PREF_EMOJI_FONT_SCALE, Defaults.PREF_EMOJI_FONT_SCALE);
         mEmojiKeyFit = prefs.getBoolean(Settings.PREF_EMOJI_KEY_FIT, Defaults.PREF_EMOJI_KEY_FIT);
         mPunctuationSuggestions = Settings.readPunctuationSuggestions(context);
+    }
+
+    /** whether the user listed the word (ignoring case) as one that should not be learned */
+    public boolean isNeverLearnWord(final String word) {
+        return mNeverLearnWords.contains(word.toLowerCase(Locale.ROOT));
     }
 
     public boolean needsToLookupSuggestions() {

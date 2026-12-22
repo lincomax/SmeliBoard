@@ -102,6 +102,12 @@
     <string name="use_personalized_dicts">Personalized suggestions</string>
     <!-- Dialog message informing that dictionaries will be deleted on changing the setting -->
     <string name="disable_personalized_dicts_message">Warning: Disabling this setting will clear learned data</string>
+    <!-- Option name for the list of words that are never learned from typing -->
+    <string name="never_learn_words">Never learn these words</string>
+    <!-- Description for the list of words that are never learned from typing -->
+    <string name="never_learn_words_summary">Words and typos to keep out of learned suggestions</string>
+    <!-- Dialog message explaining how to enter words that are never learned -->
+    <string name="never_learn_words_message">One word per line. Upper and lower case are treated the same.</string>
     <!-- Option name for adding learned words to personal dictionary -->
     <string name="add_to_personal_dictionary">Add words to personal dictionary</string>
     <!-- Description for option to add learned words to system-wide user dictionary -->

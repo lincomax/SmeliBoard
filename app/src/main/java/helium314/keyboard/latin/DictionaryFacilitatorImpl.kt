@@ -296,6 +296,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             && dictionaryGroups[0].hasDict(Dictionary.TYPE_USER_HISTORY) // require personalized suggestions
             && !wasAutoCapitalized // we can't be 100% sure about what the user intended to type, so better don't add it
             && words.size == 1 // only single words
+            && !sv.isNeverLearnWord(suggestion)
         ) {
             addToPersonalDictionaryIfInvalidButInHistory(suggestion)
         }
@@ -413,6 +414,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                 if (wordsWaitingForHistory[word] == addJob)
                     wordsWaitingForHistory.remove(word)
             }
+            // checked after the delay, so words added to the list in the meantime are considered
+            if (Settings.getValues().isNeverLearnWord(word)) return@launch
+
             // remove manually entered blacklisted words from blacklist for likely matching languages
             dictionaryGroups.filter { it.confidence == dictionaryGroup.confidence }.forEach {
                 it.removeFromBlacklist(word)
@@ -555,6 +559,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             for (info in dictionarySuggestions) {
                 val word = info.word
                 if (isBlacklisted(word) || SupportedEmojis.isUnsupported(word)) // don't add blacklisted words and unsupported emojis
+                    continue
+                // word may have been learned before it was added to the never learn list
+                if (dictType == Dictionary.TYPE_USER_HISTORY && Settings.getValues().isNeverLearnWord(word))
                     continue
                 if (checkForGarbage
                     // consider the user might use custom main dictionary containing shortcuts
