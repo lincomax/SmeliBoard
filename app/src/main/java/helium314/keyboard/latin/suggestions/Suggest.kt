@@ -134,7 +134,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 val suggestionForTypedWord = suggestions.firstOrNull { it.word == capitalizedTypedWord }
                 suggestionForFirstInContainer to suggestionForTypedWord
             },
-            isCorrectionEnabled,
+            isCorrectionEnabled && !isOrdinalSuffix(typedWordString, textAtCursor?.run { text.take(cursorPosition) }),
             wordComposer,
             suggestionResults,
             firstOccurrenceOfTypedWordInSuggestions,
@@ -339,7 +339,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         if (index == 0 || index == typed.lastIndex) {
             // the digit is likely intended if there is a word without it, e.g. 5min, 2nd, level5
             val lower = letters.lowercase()
-            if (lower in listOf("st", "nd", "rd", "th") || listOf(letters, lower, lower.uppercase(), lower.replaceFirstChar { it.uppercase() })
+            if (lower in ORDINAL_SUFFIXES || listOf(letters, lower, lower.uppercase(), lower.replaceFirstChar { it.uppercase() })
                     .any { mDictionaryFacilitator.isValidSpellingWord(it) }) return false
         } else if (corrected.equals(letters, true)) return true
         return keyboard.sortedKeys.any {
@@ -459,6 +459,13 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         // We are sharing the same ID between typing and gesture to save RAM footprint.
         const val SESSION_ID_TYPING = 0
         const val SESSION_ID_GESTURE = 0
+
+        private val ORDINAL_SUFFIXES = setOf("st", "nd", "rd", "th")
+
+        /** whether [word] at the end of [textBeforeCursor] directly follows a digit and turns it into an ordinal, e.g. 2nd */
+        @JvmStatic
+        fun isOrdinalSuffix(word: String, textBeforeCursor: CharSequence?) =
+            word.lowercase() in ORDINAL_SUFFIXES && textBeforeCursor?.removeSuffix(word)?.lastOrNull()?.isDigit() == true
 
         // Close to -2**31
         private const val SUPPRESS_SUGGEST_THRESHOLD = -2000000000
