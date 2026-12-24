@@ -1662,8 +1662,8 @@ public final class InputLogic {
             return;
         boolean wasAutoCapitalized = mWordComposer.wasAutoCapitalized() && !mWordComposer.isMostlyCaps();
         String word = StringUtilsKt.stripTrailingSeparatorsAndConnectors(suggestion, settingsValues.mSpacingAndPunctuations);
-        if (Suggest.isOrdinalSuffix(word, mConnection.getTextBeforeCursor(word.length() + 1, 0)))
-            return; // learning nd from 2nd would prevent correcting it to and
+        if (Suggest.isNumberSuffix(word, mConnection.getTextBeforeCursor(word.length() + 1, 0)))
+            return; // e.g. learning nd from 2nd would prevent correcting it to and
         if (settingsValues.mIncognitoModeEnabled) {
             // don't add to history, but still adjust confidences
             // otherwise incognito input fields can be very annoying when the wrong language is active

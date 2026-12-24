@@ -111,10 +111,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         val capitalizedTypedWord = capitalize(typedWordString, capsMode, mDictionaryFacilitator.mainLocale)
 
         // a digit doesn't start a word, so a digit hit instead of the first letter is not part of the typed word
-        if (textAtCursor != null && typedWordString.isNotEmpty() && !wordComposer.isCursorFrontOrMiddleOfComposingWord) {
-            getLeadingDigitCorrection(typedWordString, textAtCursor, capsMode, ngramContext, keyboard, settingsValuesForSuggestion, inputStyleIfNotPrediction)
-                ?.let { suggestionsContainer.add(0, it) }
-        }
+        val leadingDigitCorrection = if (textAtCursor == null || typedWordString.isEmpty() || wordComposer.isCursorFrontOrMiddleOfComposingWord) null
+            else getLeadingDigitCorrection(typedWordString, textAtCursor, capsMode, ngramContext, keyboard, settingsValuesForSuggestion, inputStyleIfNotPrediction)
+        leadingDigitCorrection?.let { suggestionsContainer.add(0, it) }
 
         // store the original SuggestedWordInfo for typed word, as it will be removed
         // we may want to re-add it in case auto-correction happens, so that the original word can at least be selected
@@ -134,7 +133,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 val suggestionForTypedWord = suggestions.firstOrNull { it.word == capitalizedTypedWord }
                 suggestionForFirstInContainer to suggestionForTypedWord
             },
-            isCorrectionEnabled && !isOrdinalSuffix(typedWordString, textAtCursor?.run { text.take(cursorPosition) }),
+            isCorrectionEnabled && (leadingDigitCorrection != null
+                || !isNumberSuffix(typedWordString, textAtCursor?.run { text.take(cursorPosition) })
+                || (typedWordString.lowercase() !in NUMBER_SUFFIXES && suggestionsContainer.firstOrNull()?.word.equals(typedWordString, true))), // 8gb -> 8GB
             wordComposer,
             suggestionResults,
             firstOccurrenceOfTypedWordInSuggestions,
@@ -339,7 +340,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         if (index == 0 || index == typed.lastIndex) {
             // the digit is likely intended if there is a word without it, e.g. 5min, 2nd, level5
             val lower = letters.lowercase()
-            if (lower in ORDINAL_SUFFIXES || listOf(letters, lower, lower.uppercase(), lower.replaceFirstChar { it.uppercase() })
+            if (lower in NUMBER_SUFFIXES || listOf(letters, lower, lower.uppercase(), lower.replaceFirstChar { it.uppercase() })
                     .any { mDictionaryFacilitator.isValidSpellingWord(it) }) return false
         } else if (corrected.equals(letters, true)) return true
         return keyboard.sortedKeys.any {
@@ -460,12 +461,13 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         const val SESSION_ID_TYPING = 0
         const val SESSION_ID_GESTURE = 0
 
-        private val ORDINAL_SUFFIXES = setOf("st", "nd", "rd", "th")
+        // suffixes that are longer than 3 letters, look like a word with a wrong first letter (3ish -> wish), or shouldn't be capitalized (5pcs -> 5PCs)
+        private val NUMBER_SUFFIXES = setOf("st", "nd", "rd", "th", "mo", "mos", "ish", "ea", "ba", "pg", "ug", "mths", "sqft", "pc", "pcs", "kgs", "px")
 
-        /** whether [word] at the end of [textBeforeCursor] directly follows a digit and turns it into an ordinal, e.g. 2nd */
+        /** whether [word] at the end of [textBeforeCursor] directly follows a digit and is likely an ordinal or unit, e.g. 2nd or 4yrs */
         @JvmStatic
-        fun isOrdinalSuffix(word: String, textBeforeCursor: CharSequence?) =
-            word.lowercase() in ORDINAL_SUFFIXES && textBeforeCursor?.removeSuffix(word)?.lastOrNull()?.isDigit() == true
+        fun isNumberSuffix(word: String, textBeforeCursor: CharSequence?) =
+            (word.length <= 3 || word.lowercase() in NUMBER_SUFFIXES) && textBeforeCursor?.removeSuffix(word)?.lastOrNull()?.isDigit() == true
 
         // Close to -2**31
         private const val SUPPRESS_SUGGEST_THRESHOLD = -2000000000
