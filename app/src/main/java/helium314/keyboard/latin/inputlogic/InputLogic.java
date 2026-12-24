@@ -2404,7 +2404,8 @@ public final class InputLogic {
             startTimeMillis = SystemClock.elapsedRealtime();
         }
 
-        if (chosenWordInfo != null && chosenWordInfo.getWordToReplace() != null) {
+        if (chosenWordInfo != null && chosenWordInfo.getWordToReplace() != null
+                && !extendComposingWordTo(chosenWordInfo.getWordToReplace())) {
             // we want to replace more than just the composing span
             mConnection.replaceTextAtCursor(chosenWordInfo.getWordToReplace(), chosenWordWithSuggestions, 1);
         } else
@@ -2434,6 +2435,22 @@ public final class InputLogic {
             Log.d(TAG, "commitChosenWord() : " + runTimeMillis + " ms to run "
                     + "WordComposer.commitWord()");
         }
+    }
+
+    /**
+     * Extends the composing word to contain the entire text before the cursor, so that it's replaced
+     * (and restored when reverting the commit) as a whole.
+     * @return whether the text was found
+     */
+    private boolean extendComposingWordTo(final String text) {
+        final int end = mConnection.getExpectedSelectionStart();
+        if (end < text.length() || !text.endsWith(mWordComposer.getTypedWord())
+                || !TextUtils.equals(mConnection.getTextBeforeCursor(text.length(), 0), text))
+            return false;
+        final int[] codePoints = StringUtils.toCodePointArray(text);
+        mWordComposer.setComposingWord(codePoints, getCoordinatesForCurrentKeyboard(codePoints));
+        mConnection.setComposingRegion(end - text.length(), end);
+        return true;
     }
 
     /**

@@ -5,6 +5,7 @@
  */
 package helium314.keyboard.latin.suggestions
 
+import android.text.InputType
 import android.text.TextUtils
 import com.android.inputmethod.latin.utils.BinaryDictionaryUtils
 import helium314.keyboard.compat.CompatBreakIterator
@@ -32,6 +33,7 @@ import helium314.keyboard.latin.utils.TextAtCursor
 import helium314.keyboard.latin.utils.WordData
 import helium314.keyboard.latin.utils.useBackgroundGathering
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -108,6 +110,12 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
         val capitalizedTypedWord = capitalize(typedWordString, capsMode, mDictionaryFacilitator.mainLocale)
 
+        // a digit doesn't start a word, so a digit hit instead of the first letter is not part of the typed word
+        if (textAtCursor != null && typedWordString.isNotEmpty() && !wordComposer.isCursorFrontOrMiddleOfComposingWord) {
+            getLeadingDigitCorrection(typedWordString, textAtCursor, capsMode, ngramContext, keyboard, settingsValuesForSuggestion, inputStyleIfNotPrediction)
+                ?.let { suggestionsContainer.add(0, it) }
+        }
+
         // store the original SuggestedWordInfo for typed word, as it will be removed
         // we may want to re-add it in case auto-correction happens, so that the original word can at least be selected
         // we check against the capitalizedTypedWord because getTransformedSuggestedWordInfoList adjusts for capsMode
@@ -130,7 +138,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             wordComposer,
             suggestionResults,
             firstOccurrenceOfTypedWordInSuggestions,
-            typedWordFirstOccurrenceWordInfo
+            typedWordFirstOccurrenceWordInfo,
+            isNumberRowSlip(typedWordString, suggestionsContainer.firstOrNull()?.word, keyboard)
         )
         val typedWordInfo = SuggestedWordInfo(typedWordString, "", SuggestedWordInfo.MAX_SCORE,
             SuggestedWordInfo.KIND_TYPED, typedWordFirstOccurrenceWordInfo?.sourceDict ?: Dictionary.DICTIONARY_USER_TYPED,
@@ -189,7 +198,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         wordComposer: WordComposer,
         suggestionResults: SuggestionResults,
         firstOccurrenceOfTypedWordInSuggestions: Int,
-        typedWordInfo: SuggestedWordInfo?
+        typedWordInfo: SuggestedWordInfo?,
+        isNumberRowSlip: Boolean = false
     ): Pair<Boolean, Boolean> {
         val consideredWord = typedWordString.dropLast(trailingSingleQuotesCount)
         val firstAndTypedEmptyInfos by lazy { getEmptyWordSuggestions() }
@@ -229,7 +239,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             || !allowsToBeAutoCorrected // If the word does not allow to be auto-corrected, then we don't auto-correct.
             || !wordComposer.isComposingWord // If we are doing prediction, then we never auto-correct of course
             || suggestionResults.isEmpty() // If we don't have suggestion results, we can't evaluate the first suggestion for auto-correction
-            || wordComposer.hasDigits() // If the word has digits, we never auto-correct because it's likely the word was type with a lot of care // todo: but what if user touched the number row?
+            || (wordComposer.hasDigits() && !isNumberRowSlip) // If the word has digits, we only auto-correct number row slips because it's likely the word was typed with a lot of care
             || (wordComposer.isMostlyCaps && !wordComposer.isAllUpperCase) // If the word is mostly caps, we never auto-correct because this is almost certainly intentional
             || wordComposer.isResumed // We never auto-correct when suggestions are resumed because it would be unexpected
             // If we don't have a main dictionary, we never want to auto-correct. The reason
@@ -286,6 +296,58 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             }
         }
         return allowsToBeAutoCorrected to hasAutoCorrection
+    }
+
+    /** returns the correction for [typedWord] and the digit before it, if the digit was hit instead of the first letter ("3nded" -> "ended") */
+    private fun getLeadingDigitCorrection(
+        typedWord: String, textAtCursor: TextAtCursor, capsMode: CapsMode, ngramContext: NgramContext, keyboard: Keyboard,
+        settingsValuesForSuggestion: SettingsValuesForSuggestion, inputStyle: InputStyle
+    ): SuggestedWordInfo? {
+        val sv = Settings.getValues()
+        val textBefore = textAtCursor.text.take(textAtCursor.cursorPosition).removeSuffix(typedWord)
+        val digit = textBefore.lastOrNull()
+        if (digit == null || !digit.isDigit() || !sv.mCorrectNumberRowSlips) return null
+        val beforeDigit = textBefore.dropLast(1).lastOrNull()
+        if (beforeDigit != null && !beforeDigit.isWhitespace() && beforeDigit !in "(\"'“‘") return null // e.g. 10am or $5k
+        val digitAndWord = digit + typedWord
+        val codePoints = StringUtils.toCodePointArray(digitAndWord)
+        val composedData = WordComposer().apply { setComposingWord(codePoints, keyboard.getCoordinates(codePoints)) }.composedDataSnapshot
+        val suggestion = mDictionaryFacilitator.getSuggestionResults(composedData, ngramContext, keyboard,
+            settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyle).firstOrNull { !it.isEmoji } ?: return null
+        if (!isNumberRowSlip(digitAndWord, suggestion.word, keyboard)
+            || !AutoCorrectionUtils.suggestionExceedsThreshold(suggestion, digitAndWord, mAutoCorrectionThreshold)
+        ) return null
+        // auto-caps was used up by the digit
+        val autoCap = ngramContext.isBeginningOfSentenceContext && sv.mAutoCap
+            && sv.mInputAttributes.mInputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES != 0
+        val word = capitalize(suggestion.word, if (autoCap && capsMode == CapsMode.OFF) CapsMode.MANUAL else capsMode, mDictionaryFacilitator.mainLocale)
+        return suggestion.copy(word = word).apply { wordToReplace = digitAndWord }
+    }
+
+    /**
+     * Whether [typedWord] contains a single digit, and [suggestion] only replaces it with a letter right next to it on the keyboard.
+     * Inside a word the digit may also have been hit in addition to the letter.
+     */
+    private fun isNumberRowSlip(typedWord: String, suggestion: String?, keyboard: Keyboard): Boolean {
+        val typed = typedWord.replace("'", "")
+        val index = typed.indexOfFirst { it.isDigit() }
+        if (index == -1 || typed.length < 3 || typed.count { it.isDigit() } > 1 || !Settings.getValues().mCorrectNumberRowSlips) return false
+        val digitKey = keyboard.getKey(typed[index].code) ?: return false // no number row
+        val corrected = suggestion?.replace("'", "") ?: return false
+        if (corrected.drop(1).any { it.isUpperCase() }) return false // avoid acronyms, e.g. gr8 -> GRU
+        val letters = typed.removeRange(index, index + 1)
+        if (index == 0 || index == typed.lastIndex) {
+            // the digit is likely intended if there is a word without it, e.g. 5min, 2nd, level5
+            val lower = letters.lowercase()
+            if (lower in listOf("st", "nd", "rd", "th") || listOf(letters, lower, lower.uppercase(), lower.replaceFirstChar { it.uppercase() })
+                    .any { mDictionaryFacilitator.isValidSpellingWord(it) }) return false
+        } else if (corrected.equals(letters, true)) return true
+        return keyboard.sortedKeys.any {
+            it.y > digitKey.y && it.y < digitKey.y + 2 * digitKey.height // row below
+                && abs(it.x + it.width / 2 - digitKey.x - digitKey.width / 2) < digitKey.width * 5 / 4
+                && Character.isLetter(it.code)
+                && corrected.equals(typed.replaceRange(index, index + 1, StringUtils.newSingleCodePointString(it.code)), true)
+        }
     }
 
     // Retrieves suggestions for the batch input

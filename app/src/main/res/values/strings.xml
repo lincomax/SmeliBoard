@@ -154,6 +154,10 @@
     <string name="auto_correct_shortcuts">Auto-correct shortcuts</string>
     <!-- Description for auto_correct_shortcuts -->
     <string name="auto_correct_shortcuts_summary">When enabled shortcuts might be expanded by autocorrect</string>
+    <!-- Option to auto-correct words containing a digit that was hit by accident -->
+    <string name="correct_number_row_slips">Correct number row slips</string>
+    <!-- Description for correct_number_row_slips -->
+    <string name="correct_number_row_slips_summary">Auto-correct words where a number was hit instead of the letter next to it</string>
     <!-- Option to enable auto correction for for capitalized suggestions (by pressing shift) -->
     <string name="auto_correct_capitalized_suggestions">Auto-correct capitalized suggestions</string>
     <!-- Description for auto_correct_capitalized_suggestions -->
